@@ -1,0 +1,123 @@
+version: "3.9"
+
+services:
+  unifi-wan-monitor:
+    image: unifi-wan-monitor:latest
+
+    deploy:
+      mode: global
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        order: start-first
+        parallelism: 1
+
+    environment:
+      TZ: America/New_York
+
+      APP_DEPLOYMENT_MODE: swarm
+      APP_ROLE_MODE: ha
+
+      NODE_NAME: "{{.Node.Hostname}}"
+      DB_PATH: /data/state/unifi-wan-monitor.db
+
+      LEASE_NAME: unifi_wan_monitor
+      LEASE_TTL_SECONDS: "45"
+      LEASE_RENEW_SECONDS: "10"
+
+      WEBHOOK_LISTEN_ADDR: "0.0.0.0"
+      WEBHOOK_LISTEN_PORT: "8080"
+      WEBHOOK_SHARED_SECRET_FILE: /run/secrets/unifi_webhook_secret
+
+      # Provider mode:
+      UNIFI_API_MODE: local_internal
+      UNIFI_API_FALLBACK_ORDER: local_internal,local_api_key,site_manager
+
+      # Shared local settings
+      UNIFI_BASE_URL: "https://192.168.20.1"
+      UNIFI_SITE: "default"
+      UNIFI_VERIFY_SSL: "false"
+
+      # Local internal auth
+      UNIFI_USERNAME_FILE: /run/secrets/unifi_username
+      UNIFI_PASSWORD_FILE: /run/secrets/unifi_password
+
+      # Local API key auth
+      UNIFI_API_KEY_FILE: /run/secrets/unifi_api_key
+      UNIFI_LOCAL_INFO_PATH: /proxy/network/integration/v1/info
+      UNIFI_LOCAL_SITES_PATH: /proxy/network/integration/v1/sites
+      UNIFI_LOCAL_WAN_STATUS_PATH: /proxy/network/integration/v1/sites/{site_id}/devices
+
+      # Site Manager auth
+      UNIFI_SITE_MANAGER_BASE_URL: "https://api.ui.com"
+      UNIFI_SITE_MANAGER_API_KEY_FILE: /run/secrets/unifi_site_manager_api_key
+      UNIFI_SITE_MANAGER_HOST_ID: ""
+      UNIFI_SITE_MANAGER_SITE_ID: ""
+      UNIFI_SM_HOSTS_PATH: /ea/hosts
+      UNIFI_SM_SITES_PATH: /ea/sites
+      UNIFI_SM_WAN_STATUS_PATH: /ea/sites/{site_id}/wan
+
+      NORMAL_POLL_SECONDS: "300"
+      INCIDENT_POLL_SECONDS: "30"
+      RECOVERY_CONFIRMATION_COUNT: "3"
+
+      # Uptime Kuma Auto-Provisioning
+      KUMA_BASE_URL: "http://uptime-kuma:3001"
+      KUMA_USERNAME: "admin"
+      KUMA_PASSWORD_FILE: /run/secrets/kuma_password
+      KUMA_GROUP_NAME: "UniFi Status"
+
+      # Manual Push URL Overrides (leave empty to use auto-provisioned URLs)
+      KUMA_INTERNET_PUSH_URL: ""
+      KUMA_WAN1_PUSH_URL: ""
+      KUMA_WAN2_PUSH_URL: ""
+      KUMA_FAILOVER_PUSH_URL: ""
+      KUMA_ACTIVE_OWNER_PUSH_URL: ""
+      KUMA_NODE_HEARTBEAT_PUSH_URL: ""
+      KUMA_API_HEALTH_PUSH_URL: ""
+
+    volumes:
+      # Ceph-backed path mounted identically on every Swarm node
+      - /mnt/ceph/unifi-wan-monitor:/data/state
+
+    secrets:
+      - unifi_username
+      - unifi_password
+      - unifi_api_key
+      - unifi_site_manager_api_key
+      - unifi_webhook_secret
+      - kuma_password
+
+    networks:
+      - traefik
+      - monitor_internal
+
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.unifi-wan-monitor.rule=Host(`unifi-wan-monitor.example.com`)
+      - traefik.http.routers.unifi-wan-monitor.entrypoints=websecure
+      - traefik.http.routers.unifi-wan-monitor.tls=true
+      - traefik.http.services.unifi-wan-monitor.loadbalancer.server.port=8080
+
+networks:
+  traefik:
+    external: true
+
+  monitor_internal:
+    driver: overlay
+    attachable: true
+
+secrets:
+  unifi_username:
+    external: true
+  unifi_password:
+    external: true
+  unifi_api_key:
+    external: true
+  unifi_site_manager_api_key:
+    external: true
+  unifi_webhook_secret:
+    external: true
+  kuma_password:
+    external: true

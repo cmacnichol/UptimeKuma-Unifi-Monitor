@@ -1,0 +1,59 @@
+# ==============================================================================
+# Docker Compose — Standalone single-node deployment
+# ==============================================================================
+#
+# Usage:
+#   1. cp .env.example .env
+#   2. Edit .env with your credentials
+#   3. docker compose up -d
+#
+# All sensitive values are loaded from the .env file via environment variables.
+# For production-grade secret management on a single host, you can alternatively
+# use the *_FILE variants pointing to files in a local secrets/ directory —
+# see .env.example for the commented-out _FILE alternatives.
+# ==============================================================================
+
+services:
+  unifi-wan-monitor:
+    image: unifi-wan-monitor:latest
+    build: .
+    container_name: unifi-wan-monitor
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+      # --- App Mode ---
+      APP_DEPLOYMENT_MODE: compose
+      APP_ROLE_MODE: single
+
+      # --- Database ---
+      DB_PATH: /data/state/unifi-wan-monitor.db
+
+      # --- Webhook Server ---
+      WEBHOOK_LISTEN_ADDR: "0.0.0.0"
+      WEBHOOK_LISTEN_PORT: "8080"
+
+      # --- UniFi API ---
+      # Override UNIFI_API_MODE in your .env file:
+      #   local_internal  (default, username/password)
+      #   local_api_key   (newer Network Application API key)
+      #   site_manager    (cloud API)
+      UNIFI_API_FALLBACK_ORDER: local_internal,local_api_key,site_manager
+
+
+
+      # Site Manager API endpoint paths
+      UNIFI_SM_HOSTS_PATH: /ea/hosts
+      UNIFI_SM_SITES_PATH: /ea/sites
+      UNIFI_SM_WAN_STATUS_PATH: /ea/sites/{site_id}/wan
+
+      # --- Kuma Group ---
+      KUMA_GROUP_NAME: "UniFi Status"
+
+    volumes:
+      - ./state:/data/state
+
+    ports:
+      - "8080:8080"
