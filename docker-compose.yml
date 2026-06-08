@@ -24,13 +24,6 @@ services:
       - .env
 
     environment:
-      # --- App Mode ---
-      APP_DEPLOYMENT_MODE: compose
-      APP_ROLE_MODE: single
-
-      # --- Database ---
-      DB_PATH: /data/state/unifi-wan-monitor.db
-
       # --- Webhook Server ---
       WEBHOOK_LISTEN_ADDR: "0.0.0.0"
       WEBHOOK_LISTEN_PORT: "8080"
@@ -42,18 +35,12 @@ services:
       #   site_manager    (cloud API)
       UNIFI_API_FALLBACK_ORDER: local_internal,local_api_key,site_manager
 
-
-
       # Site Manager API endpoint paths
-      UNIFI_SM_HOSTS_PATH: /ea/hosts
-      UNIFI_SM_SITES_PATH: /ea/sites
       UNIFI_SM_WAN_STATUS_PATH: /ea/sites/{site_id}/wan
 
       # --- Kuma Group ---
       KUMA_GROUP_NAME: "UniFi Status"
-
-    volumes:
-      - ./state:/data/state
+      KUMA_VERIFY_SSL: "false"
 
     ports:
       - "8080:8080"

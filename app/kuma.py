@@ -12,7 +12,7 @@ _kuma_client: httpx.AsyncClient | None = None
 def get_kuma_client() -> httpx.AsyncClient:
     global _kuma_client
     if _kuma_client is None or _kuma_client.is_closed:
-        _kuma_client = httpx.AsyncClient(verify=False, timeout=5.0)
+        _kuma_client = httpx.AsyncClient(verify=config.KUMA_VERIFY_SSL, timeout=5.0)
     return _kuma_client
 
 async def close_kuma_client():
@@ -22,11 +22,12 @@ async def close_kuma_client():
         await _kuma_client.aclose()
         logger.debug("Kuma HTTP client closed.")
 
-async def push_to_kuma(url: str, status: str, msg: str = "", ping: str = ""):
+async def push_to_kuma(url: str, status: str, msg: str = "", ping: str = "", routine: bool = False):
     """
     Push status to Uptime Kuma push URL.
     status should be 'up' or 'down'.
     If url is empty or None, the push is silently skipped.
+    Set routine=True for periodic heartbeat pushes to log at DEBUG instead of INFO.
     """
     if not url:
         return
@@ -49,15 +50,17 @@ async def push_to_kuma(url: str, status: str, msg: str = "", ping: str = ""):
 
         r = await get_kuma_client().get(final_url)
         r.raise_for_status()
-        logger.info(f"Kuma push OK [{status}]: {final_url}")
+        log = logger.debug if routine else logger.info
+        log(f"Kuma push OK [{status}]: {final_url}")
     except Exception as e:
         logger.error(f"Failed to push to Uptime Kuma ({url}): {e}")
 
-async def report_normalized_status(status_dict: dict):
+async def report_normalized_status(status_dict: dict, routine: bool = False):
     """
     Map the normalized status dictionary to Uptime Kuma pushes.
     Uses asyncio.gather to perform all updates concurrently.
     Skips any monitor whose URL is not configured.
+    Set routine=True for periodic force-pushes to suppress INFO log noise.
     """
     strict_unknown = config.STRICT_UNKNOWN_FAILURE
     tasks = []
@@ -66,55 +69,54 @@ async def report_normalized_status(status_dict: dict):
     net_status = status_dict.get('internet_status', 'unknown')
     msg = status_dict.get('message', '')
     if net_status in ('up', 'degraded'):
-        tasks.append(push_to_kuma(config.KUMA_INTERNET_PUSH_URL, 'up', msg))
+        # 'degraded' (failover active) still pushes 'up' here; the Failover monitor
+        # below provides the granular alert. This keeps Internet Health green when
+        # connectivity exists, just via a secondary WAN.
+        tasks.append(push_to_kuma(config.KUMA_INTERNET_PUSH_URL, 'up', msg, routine=routine))
     elif net_status == 'down':
-        tasks.append(push_to_kuma(config.KUMA_INTERNET_PUSH_URL, 'down', msg))
+        tasks.append(push_to_kuma(config.KUMA_INTERNET_PUSH_URL, 'down', msg, routine=routine))
     else:  # unknown
         k_status = 'down' if strict_unknown else 'up'
-        tasks.append(push_to_kuma(config.KUMA_INTERNET_PUSH_URL, k_status, msg))
+        tasks.append(push_to_kuma(config.KUMA_INTERNET_PUSH_URL, k_status, msg, routine=routine))
 
     # WAN1
     wan1 = status_dict.get('wan1_status', 'unknown')
     if wan1 in ('up', 'standby'):
-        tasks.append(push_to_kuma(config.KUMA_WAN1_PUSH_URL, 'up', f"WAN1 is {wan1}"))
+        tasks.append(push_to_kuma(config.KUMA_WAN1_PUSH_URL, 'up', f"WAN1 is {wan1}", routine=routine))
     elif wan1 == 'down':
-        tasks.append(push_to_kuma(config.KUMA_WAN1_PUSH_URL, 'down', "WAN1 is down"))
+        tasks.append(push_to_kuma(config.KUMA_WAN1_PUSH_URL, 'down', "WAN1 is down", routine=routine))
     else:
         k_status = 'down' if strict_unknown else 'up'
-        tasks.append(push_to_kuma(config.KUMA_WAN1_PUSH_URL, k_status, "WAN1 status unknown"))
+        tasks.append(push_to_kuma(config.KUMA_WAN1_PUSH_URL, k_status, "WAN1 status unknown", routine=routine))
 
     # WAN2
     wan2 = status_dict.get('wan2_status', 'unknown')
     if wan2 in ('up', 'standby'):
-        tasks.append(push_to_kuma(config.KUMA_WAN2_PUSH_URL, 'up', f"WAN2 is {wan2}"))
+        tasks.append(push_to_kuma(config.KUMA_WAN2_PUSH_URL, 'up', f"WAN2 is {wan2}", routine=routine))
     elif wan2 == 'down':
-        tasks.append(push_to_kuma(config.KUMA_WAN2_PUSH_URL, 'down', "WAN2 is down"))
+        tasks.append(push_to_kuma(config.KUMA_WAN2_PUSH_URL, 'down', "WAN2 is down", routine=routine))
     else:
         k_status = 'down' if strict_unknown else 'up'
-        tasks.append(push_to_kuma(config.KUMA_WAN2_PUSH_URL, k_status, "WAN2 status unknown"))
+        tasks.append(push_to_kuma(config.KUMA_WAN2_PUSH_URL, k_status, "WAN2 status unknown", routine=routine))
 
     # Failover Active
     failover = status_dict.get('failover_active', False)
     if failover:
         k_status = 'down' if config.FAILOVER_ALERTS_AS_DOWN else 'up'
-        tasks.append(push_to_kuma(config.KUMA_FAILOVER_PUSH_URL, k_status, "Failover is active"))
+        tasks.append(push_to_kuma(config.KUMA_FAILOVER_PUSH_URL, k_status, "Failover is active", routine=routine))
     else:
-        tasks.append(push_to_kuma(config.KUMA_FAILOVER_PUSH_URL, 'up', "Failover not active"))
+        tasks.append(push_to_kuma(config.KUMA_FAILOVER_PUSH_URL, 'up', "Failover not active", routine=routine))
 
     # API Provider Health — reports which provider is currently serving data
     provider = status_dict.get('provider', 'none')
     if provider != 'none':
-        tasks.append(push_to_kuma(config.KUMA_API_HEALTH_PUSH_URL, 'up', f"Provider: {provider}"))
+        tasks.append(push_to_kuma(config.KUMA_API_HEALTH_PUSH_URL, 'up', f"Provider: {provider}", routine=routine))
     else:
-        tasks.append(push_to_kuma(config.KUMA_API_HEALTH_PUSH_URL, 'down', "All UniFi providers failed"))
+        tasks.append(push_to_kuma(config.KUMA_API_HEALTH_PUSH_URL, 'down', "All UniFi providers failed", routine=routine))
 
     if tasks:
         await asyncio.gather(*tasks)
 
-async def report_active_owner(status: str, msg: str):
-    """Report which node currently holds the HA lease."""
-    await push_to_kuma(config.KUMA_ACTIVE_OWNER_PUSH_URL, status, msg)
-
 async def report_node_heartbeat():
-    """Per-node heartbeat push — every replica sends this regardless of HA ownership."""
-    await push_to_kuma(config.KUMA_NODE_HEARTBEAT_PUSH_URL, 'up', f"Heartbeat from {config.NODE_NAME}")
+    """Push a node heartbeat to Uptime Kuma."""
+    await push_to_kuma(config.KUMA_NODE_HEARTBEAT_PUSH_URL, 'up', f"Heartbeat from {config.NODE_NAME}", routine=True)

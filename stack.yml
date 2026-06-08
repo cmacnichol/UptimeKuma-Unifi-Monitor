@@ -5,7 +5,8 @@ services:
     image: unifi-wan-monitor:latest
 
     deploy:
-      mode: global
+      mode: replicated
+      replicas: 1
       restart_policy:
         condition: any
         delay: 10s
@@ -16,15 +17,7 @@ services:
     environment:
       TZ: America/New_York
 
-      APP_DEPLOYMENT_MODE: swarm
-      APP_ROLE_MODE: ha
-
       NODE_NAME: "{{.Node.Hostname}}"
-      DB_PATH: /data/state/unifi-wan-monitor.db
-
-      LEASE_NAME: unifi_wan_monitor
-      LEASE_TTL_SECONDS: "45"
-      LEASE_RENEW_SECONDS: "10"
 
       WEBHOOK_LISTEN_ADDR: "0.0.0.0"
       WEBHOOK_LISTEN_PORT: "8080"
@@ -45,17 +38,12 @@ services:
 
       # Local API key auth
       UNIFI_API_KEY_FILE: /run/secrets/unifi_api_key
-      UNIFI_LOCAL_INFO_PATH: /proxy/network/integration/v1/info
-      UNIFI_LOCAL_SITES_PATH: /proxy/network/integration/v1/sites
-      UNIFI_LOCAL_WAN_STATUS_PATH: /proxy/network/integration/v1/sites/{site_id}/devices
 
       # Site Manager auth
       UNIFI_SITE_MANAGER_BASE_URL: "https://api.ui.com"
       UNIFI_SITE_MANAGER_API_KEY_FILE: /run/secrets/unifi_site_manager_api_key
       UNIFI_SITE_MANAGER_HOST_ID: ""
       UNIFI_SITE_MANAGER_SITE_ID: ""
-      UNIFI_SM_HOSTS_PATH: /ea/hosts
-      UNIFI_SM_SITES_PATH: /ea/sites
       UNIFI_SM_WAN_STATUS_PATH: /ea/sites/{site_id}/wan
 
       NORMAL_POLL_SECONDS: "300"
@@ -67,19 +55,16 @@ services:
       KUMA_USERNAME: "admin"
       KUMA_PASSWORD_FILE: /run/secrets/kuma_password
       KUMA_GROUP_NAME: "UniFi Status"
+      KUMA_VERIFY_SSL: "false"
 
       # Manual Push URL Overrides (leave empty to use auto-provisioned URLs)
       KUMA_INTERNET_PUSH_URL: ""
       KUMA_WAN1_PUSH_URL: ""
       KUMA_WAN2_PUSH_URL: ""
       KUMA_FAILOVER_PUSH_URL: ""
-      KUMA_ACTIVE_OWNER_PUSH_URL: ""
       KUMA_NODE_HEARTBEAT_PUSH_URL: ""
       KUMA_API_HEALTH_PUSH_URL: ""
 
-    volumes:
-      # Ceph-backed path mounted identically on every Swarm node
-      - /mnt/ceph/unifi-wan-monitor:/data/state
 
     secrets:
       - unifi_username

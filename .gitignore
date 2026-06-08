@@ -12,8 +12,6 @@ venv/
 .env
 !.env.example
 
-# Local state database volume
-state/
 
 # Local testing secrets
 secrets/

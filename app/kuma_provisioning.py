@@ -43,13 +43,14 @@ def setup_kuma_monitors():
             "WAN1 Status": "KUMA_WAN1_PUSH_URL",
             "WAN2 Status": "KUMA_WAN2_PUSH_URL",
             "Failover Active": "KUMA_FAILOVER_PUSH_URL",
-            "Active Owner": "KUMA_ACTIVE_OWNER_PUSH_URL",
             "Node Heartbeat": "KUMA_NODE_HEARTBEAT_PUSH_URL",
             "API Health": "KUMA_API_HEALTH_PUSH_URL"
         }
         
-        # Fetch monitors again to include the newly created group if applicable
-        monitors = api.get_monitors()
+        # Only re-fetch monitor list if we just created the group
+        # (so it appears in the list for parent matching below)
+        if group_id not in [m['id'] for m in monitors]:
+            monitors = api.get_monitors()
         
         for name, config_var in desired_monitors.items():
             # Check if user manually configured it

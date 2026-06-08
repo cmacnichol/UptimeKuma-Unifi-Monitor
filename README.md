@@ -1,12 +1,13 @@
 # UniFi WAN Monitor Helper
 
+![AI Assisted](https://img.shields.io/badge/AI-Assisted-blue.svg)
 The **UniFi WAN Monitor Helper** is a high-availability, containerized Python application designed to act as a bridge between your UniFi Network/Gateway and Uptime Kuma. 
 
 ## Purpose & Goal
 
 While Uptime Kuma is excellent at pinging external resources to determine if your internet is up, relying purely on pings can result in false positives or lack deep context (e.g., distinguishing between WAN1 going down while WAN2 takes over, vs a total outage). 
 
-The goal of this project is to explicitly query the UniFi controller for its internal awareness of WAN interface health, failover state, and active routing. It processes this granular network state and maps it intelligently into standard Uptime Kuma push monitors. It is built from the ground up to support high-availability (HA) Docker Swarm deployments, utilizing an underlying SQLite database to seamlessly negotiate active polling leadership across multiple replicas without needing external dependencies like Redis.
+The goal of this project is to explicitly query the UniFi controller for its internal awareness of WAN interface health, failover state, and active routing. It processes this granular network state and maps it intelligently into standard Uptime Kuma push monitors. All state is held in-memory — no database or volume mount is required.
 
 ## Features
 
@@ -14,7 +15,7 @@ The goal of this project is to explicitly query the UniFi controller for its int
 - 🔄 **Dynamic Fallback**: Configure a priority list. If the primary API fails, it automatically queries the next.
 - ⚡ **Real-time Webhooks**: Accepts real-time push events from your UniFi console.
 - 🤖 **Uptime Kuma Auto-Provisioning**: Provide Kuma credentials, and the application will automatically create the required monitors and push URLs.
-- 🛡️ **High Availability**: Run multiple replicas in Docker Swarm. They will elect a leader to poll the router, preventing API spam.
+
 - ⏱️ **Adaptive Polling**: Polls slowly during peace-time, and rapidly during incidents.
 - 🔒 **Docker Secrets Native**: All sensitive variables natively support standard `_FILE` suffixes for secure deployment.
 
@@ -44,7 +45,12 @@ No Docker secrets directory is required — all credentials go in a local `.env`
 Upon startup, the monitor will log into Uptime Kuma, create a "UniFi Status" group,
 generate all required push monitors automatically, and begin polling your UniFi controller.
 
-The healthcheck endpoint is available at `http://localhost:8080/health`.
+Two HTTP endpoints are available:
+
+| Endpoint | Method | Description |
+|---|---|---|
+| `/health` | GET | Returns `200 OK` if internet is up, `503` otherwise. Suitable for orchestrator healthchecks. |
+| `/status` | GET | Always returns `200` with the full normalized WAN status dict. Suitable for dashboards and scripts. |
 
 ---
 
@@ -57,14 +63,13 @@ The monitor integrates seamlessly with Uptime Kuma using the `uptime-kuma-api` l
 - `KUMA_USERNAME`
 - `KUMA_PASSWORD_FILE` (or `KUMA_PASSWORD`)
 
-The monitor will create 7 specific push monitors for you: Internet Health, WAN1 Status, WAN2 Status, Failover Active, Active Owner, Node Heartbeat, and API Health.
+The monitor will create 6 specific push monitors for you: Internet Health, WAN1 Status, WAN2 Status, Failover Active, Node Heartbeat, and API Health.
 
 **To manually define monitors**, leave the provisioning credentials blank and explicitly define the push URLs in your environment:
 - `KUMA_INTERNET_PUSH_URL`
 - `KUMA_WAN1_PUSH_URL`
 - `KUMA_WAN2_PUSH_URL`
 - `KUMA_FAILOVER_PUSH_URL`
-- `KUMA_ACTIVE_OWNER_PUSH_URL`
 - `KUMA_NODE_HEARTBEAT_PUSH_URL`
 - `KUMA_API_HEALTH_PUSH_URL`
 
@@ -72,21 +77,7 @@ The monitor will create 7 specific push monitors for you: Internet Health, WAN1 
 
 ---
 
-## Application Modes
 
-Controlled by two main environment variables:
-
-- `APP_DEPLOYMENT_MODE` (`compose` or `swarm`)
-- `APP_ROLE_MODE` (`single` or `ha`)
-
-### Single Mode
-`APP_ROLE_MODE=single` disables lease negotiation. The container assumes it is the sole active worker. Best for basic `docker-compose` setups.
-
-### High Availability (HA) Mode
-`APP_ROLE_MODE=ha` relies on a shared SQLite database volume (e.g., a Ceph-backed mount on Docker Swarm). 
-All containers boot and attempt to acquire the lease. Only the winner polls the UniFi API and pushes status to Kuma. If the winner container dies, the lease expires within `LEASE_TTL_SECONDS` and another container seamlessly takes over. Standby containers continue to emit Heartbeats.
-
----
 
 ## UniFi Webhook Setup (Optional but Recommended)
 
@@ -155,9 +146,6 @@ Almost all sensitive fields support `_FILE` alternatives (e.g., `UNIFI_PASSWORD_
 
 | Variable | Default | Description |
 |---|---|---|
-| `APP_DEPLOYMENT_MODE` | `compose` | Either `compose` or `swarm` |
-| `APP_ROLE_MODE` | `single` | Either `single` or `ha` |
-| `DB_PATH` | `/data/state/unifi-wan-monitor.db` | Path to SQLite database. Must be shared in `ha` mode. |
 | `WEBHOOK_LISTEN_PORT` | `8080` | Port for the FastAPI listener |
 | `UNIFI_API_MODE` | `local_internal` | Primary UniFi API to query |
 | `UNIFI_BASE_URL` | `https://192.168.1.1` | Local address to your UniFi Gateway |
@@ -165,6 +153,7 @@ Almost all sensitive fields support `_FILE` alternatives (e.g., `UNIFI_PASSWORD_
 | `UNIFI_USERNAME` | *(empty)* | Local admin username |
 | `UNIFI_PASSWORD` | *(empty)* | Local admin password |
 | `KUMA_BASE_URL` | *(empty)* | Base URL for Uptime Kuma provisioning |
+| `KUMA_VERIFY_SSL` | `false` | Verify SSL certificate for Kuma push requests |
 | `NORMAL_POLL_SECONDS` | `300` | How often to poll during healthy periods |
 | `INCIDENT_POLL_SECONDS` | `30` | How often to poll when WAN is down/degraded |
 

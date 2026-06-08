@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1
 ENV TZ=America/New_York
@@ -16,9 +16,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application code
 COPY ./app /app
 
-# Ensure the data directory exists with correct ownership
-# (actual volume mount will overlay this, but it sets the default inside the image)
-RUN mkdir -p /data/state && chown -R appuser:appgroup /data /app
+RUN chown -R appuser:appgroup /app
 
 USER appuser
 
@@ -26,7 +24,7 @@ USER appuser
 EXPOSE 8080
 
 # Health check — uses the /health endpoint to tell orchestrators if the app is alive
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')" || exit 1
 
 # Run the application

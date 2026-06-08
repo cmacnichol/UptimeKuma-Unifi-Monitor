@@ -5,6 +5,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - Architecture Simplification
+
+### Added
+- **`/status` Endpoint:** New `GET /status` endpoint that always returns 200 with the full normalized WAN state dictionary. Useful for dashboards, scripts, and debugging without binary 200/503 behavior.
+- **`KUMA_VERIFY_SSL`:** Dedicated environment variable to control SSL certificate verification for Uptime Kuma push requests. Defaults to `false` for self-signed/local instances.
+- **Multi-platform Docker Images:** GitHub Actions workflow now builds and publishes images for both `linux/amd64` and `linux/arm64` (Raspberry Pi, Apple Silicon Swarm nodes).
+- **GitHub Actions Layer Cache:** Build cache enabled for faster CI rebuild times.
+
+### Changed
+- **Stateless Architecture:** Removed SQLite/aiosqlite entirely. All state (last WAN status, webhook signals) is now held in-memory via plain Python objects and `asyncio.Event`. No volume mount or database file required.
+- **Smart Worker Sleep:** Replaced the 1Hz `asyncio.sleep(1)` busy loop with `asyncio.wait_for(event.wait(), timeout=next_scheduled_event)`. The worker now wakes instantly when a UniFi webhook arrives instead of waiting up to 1 second.
+- **Reduced Log Noise:** Routine Kuma force-push confirmations are now logged at `DEBUG` level instead of `INFO`. State-change pushes remain `INFO`.
+- **Python Base Image:** Upgraded from `python:3.11-slim` to `python:3.12-slim`.
+- **Healthcheck Start Period:** Docker healthcheck `--start-period` increased from 15s to 60s to allow time for the first UniFi poll to complete before the orchestrator considers the container unhealthy.
+
+### Fixed
+- **False INCIDENT MODE on Startup:** The worker no longer enters INCIDENT MODE on first boot before the first poll completes.
+- **Session Cookie Not Cleared on Auth Failure:** `LocalInternalProvider` now clears its session cookie and CSRF token when authentication fails, preventing an infinite re-auth loop on stale credentials.
+- **WAN2 Detection in `local_internal`:** Now uses `uptime_stats` (same as `local_api_key`) for accurate per-WAN availability, with fallback to `wan2_ip` presence for older firmware.
+- **Kuma Push URLs Ignored `_FILE` Secrets:** All Kuma push URL config vars now use `get_env_or_secret()` consistently, enabling Docker Secrets support.
+- **Missing Push URLs Logged at WARNING:** Promoted to `ERROR` level so misconfigured deployments are impossible to miss.
+
+### Removed
+- **High Availability Lease Negotiation:** Removed the SQLite-based HA lease system (`acquire_or_renew_lease`, `release_lease`, `get_lease_owner`). The app runs as a single replica managed by Docker Swarm or Compose.
+- **Active Owner Kuma Monitor:** Removed the `Active Owner` push monitor from auto-provisioning; it was only meaningful in a multi-replica context.
+- **`APP_ROLE_MODE` / `APP_DEPLOYMENT_MODE`:** Removed HA mode environment variables.
+- **`DB_PATH` / `aiosqlite`:** No database path configuration or volume mount needed.
+- **`UNIFI_QUERY_RETRIES` / `UNIFI_RETRY_BACKOFF_SECONDS`:** Removed unimplemented config variables.
+- **`UNIFI_SM_HOSTS_PATH` / `UNIFI_SM_SITES_PATH`:** Removed unused Site Manager path variables.
+
+---
+
 ## [1.0.0] - Initial Release
 
 ### Added
@@ -12,7 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dynamic Fallback:** Automatically cascade through configured UniFi API providers if the primary endpoint goes down.
 - **Uptime Kuma Integration:** Reports Internet Health, WAN1, WAN2, Failover state, API Health, and Node Heartbeats to Uptime Kuma.
 - **Uptime Kuma Auto-Provisioning:** Ability to automatically authenticate with Uptime Kuma, create a dedicated group, and generate all required push monitors on the fly.
-- **High Availability (HA) Leasing:** Support for global Docker Swarm deployments. Containers negotiate an active lease via an underlying SQLite WAL database to ensure only one node polls the UniFi router and pushes authoritative state.
 - **Incident Polling:** Automatically drops from a `NORMAL_POLL_SECONDS` interval to a faster `INCIDENT_POLL_SECONDS` interval when WAN instability is detected.
 - **FastAPI Webhooks:** Exposes `/webhook/unifi` to accept real-time pushes directly from the UniFi console to circumvent standard polling intervals.
 - **Healthcheck Endpoint:** Standard HTTP `/health` endpoint reflecting the normalized status of the UniFi internet connection.

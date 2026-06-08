@@ -28,6 +28,8 @@ class LocalInternalProvider(UniFiProvider):
             return True
         except Exception as e:
             logger.error(f"Local Internal authentication failed: {e}")
+            self.session_cookie = None
+            self.csrf_token = None
             return False
 
     async def get_wan_status(self) -> Dict[str, Any]:
@@ -54,6 +56,7 @@ class LocalInternalProvider(UniFiProvider):
                 logger.info("Session expired, re-authenticating...")
                 success = await self.authenticate(client)
                 if not success:
+                    self.session_cookie = None
                     raise Exception("Re-authentication failed")
                 # Refresh headers after re-auth
                 headers = {}
@@ -79,7 +82,17 @@ class LocalInternalProvider(UniFiProvider):
                     parsed['wan1']['up'] = (status == 'ok' or status == 'good')
                     parsed['wan1']['ip'] = item.get('wan_ip', 'unknown')
 
-                    if 'wan2_ip' in item:
+                    # Prefer uptime_stats for granular per-WAN availability data
+                    uptime_stats = item.get('uptime_stats', {})
+                    if uptime_stats:
+                        if 'WAN' in uptime_stats:
+                            parsed['wan1']['up'] = uptime_stats['WAN'].get('availability', 0) > 0
+                        if 'WAN2' in uptime_stats:
+                            parsed['wan2']['up'] = uptime_stats['WAN2'].get('availability', 0) > 0
+                            if 'wan2_ip' in item:
+                                parsed['wan2']['ip'] = item['wan2_ip']
+                    elif 'wan2_ip' in item:
+                        # Fallback: older firmware without uptime_stats
                         parsed['wan2']['ip'] = item['wan2_ip']
                         parsed['wan2']['up'] = True
 

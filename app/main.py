@@ -23,16 +23,16 @@ logger = logging.getLogger(__name__)
 async def lifespan(fastapi_app):
     # Startup
     logger.info("Starting UniFi WAN Monitor Helper...")
-    
+
     # Auto-provision Kuma if credentials provided
     logger.info("Running Uptime Kuma auto-provisioning check...")
     await asyncio.to_thread(setup_kuma_monitors)
-    
+
     config.validate()
     worker_task = asyncio.create_task(start_worker())
-    
+
     yield
-    
+
     # Shutdown
     logger.info("Shutting down...")
     worker_task.cancel()
@@ -52,8 +52,8 @@ app.router.lifespan_context = lifespan
 
 if __name__ == "__main__":
     uvicorn.run(
-        "main:app", 
-        host=config.WEBHOOK_LISTEN_ADDR, 
-        port=config.WEBHOOK_LISTEN_PORT, 
+        "main:app",
+        host=config.WEBHOOK_LISTEN_ADDR,
+        port=config.WEBHOOK_LISTEN_PORT,
         log_level="info"
     )
