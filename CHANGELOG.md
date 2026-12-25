@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - Reliable Uptime Kuma Login
+
+### Fixed
+- **No Reports After a Restart:** The app tried to log in to Uptime Kuma once, at startup. If that failed, it stayed healthy but never reported. It now retries in the background until it succeeds, waiting 5 seconds at first and at most 5 minutes.
+- **Login Lost With Uptime Kuma 2.x:** The login could arrive before Kuma was listening for it. The app now waits for Kuma's first `info` event, and allows 30 seconds for a slow login instead of 10.
+
+### Changed
+- **Startup No Longer Waits for Uptime Kuma:** UniFi polling, `/health` and `/status` work while the app is still logging in.
+
 ## [1.1.0] - Architecture Simplification
 
 ### Added

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from config import config
 from webhook import app
 from worker import start_worker, PROVIDERS
-from kuma_provisioning import setup_kuma_monitors
+from kuma_provisioning import provision_kuma
 from kuma import close_kuma_client
 
 # Configure basic logging
@@ -24,17 +24,17 @@ async def lifespan(fastapi_app):
     # Startup
     logger.info("Starting UniFi WAN Monitor Helper...")
 
-    # Auto-provision Kuma if credentials provided
+    # Auto-provision Kuma if credentials provided. This runs beside the worker, which picks up
+    # the push URLs as soon as they are set.
     logger.info("Running Uptime Kuma auto-provisioning check...")
-    await asyncio.to_thread(setup_kuma_monitors)
-
-    config.validate()
+    provisioning_task = asyncio.create_task(provision_kuma())
     worker_task = asyncio.create_task(start_worker())
 
     yield
 
     # Shutdown
     logger.info("Shutting down...")
+    provisioning_task.cancel()
     worker_task.cancel()
     try:
         await worker_task
