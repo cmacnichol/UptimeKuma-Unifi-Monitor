@@ -2,6 +2,7 @@ import logging
 import httpx
 from typing import Dict, Any
 from .base import UniFiProvider
+from .uplink import link_is_up, set_active_wan
 from config import config
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,13 @@ class LocalApiKeyProvider(UniFiProvider):
 
         # We discovered that the official X-API-KEY works seamlessly on the internal stat/health endpoint,
         # which provides far better granular WAN data than the v1/devices integration endpoint.
-        health_url = f"{self.base_url}/proxy/network/api/s/{config.UNIFI_SITE}/stat/health"
+        stat_url = f"{self.base_url}/proxy/network/api/s/{config.UNIFI_SITE}/stat"
+        health_url = f"{stat_url}/health"
+
+        async def get_devices() -> Dict[str, Any]:
+            r = await client.get(f"{stat_url}/device", headers=headers)
+            r.raise_for_status()
+            return r.json()
 
         try:
             r = await client.get(health_url, headers=headers)
@@ -33,6 +40,7 @@ class LocalApiKeyProvider(UniFiProvider):
                 'active': 'wan1'
             }
 
+            uptime_stats = {}
             items = data.get('data', [])
             for item in items:
                 if item.get('subsystem') == 'wan':
@@ -42,17 +50,18 @@ class LocalApiKeyProvider(UniFiProvider):
                     parsed['wan1']['ip'] = item.get('wan_ip', 'unknown')
 
                     # Parse uptime_stats for granular WAN / WAN2 data
-                    uptime_stats = item.get('uptime_stats', {})
+                    uptime_stats = item.get('uptime_stats') or {}
                     
                     if 'WAN' in uptime_stats:
-                        parsed['wan1']['up'] = uptime_stats['WAN'].get('availability', 0) > 0
+                        parsed['wan1']['up'] = link_is_up(uptime_stats['WAN'])
                     
                     if 'WAN2' in uptime_stats:
-                        parsed['wan2']['up'] = uptime_stats['WAN2'].get('availability', 0) > 0
+                        parsed['wan2']['up'] = link_is_up(uptime_stats['WAN2'])
                         # Try to find WAN2 IP if it exists somewhere else in the payload
                         if 'wan2_ip' in item:
                             parsed['wan2']['ip'] = item['wan2_ip']
 
+            await set_active_wan(parsed, uptime_stats, get_devices)
             return parsed
 
         except Exception as e:
