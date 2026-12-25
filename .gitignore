@@ -16,6 +16,11 @@ venv/
 # Local testing secrets
 secrets/
 
+# Local runtime files
+state/
+logs/
+audit.log
+
 # IDEs
 .vscode/
 .idea/

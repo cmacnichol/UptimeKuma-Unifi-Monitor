@@ -23,9 +23,10 @@ USER appuser
 # Expose webhook port
 EXPOSE 8080
 
-# Health check — uses the /health endpoint to tell orchestrators if the app is alive
+# Health check — uses /status, which answers whenever the app is alive. /health also returns 503
+# when the internet is down, and restarting the app then would stop its reports.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8080/status')" || exit 1
 
 # Run the application
 CMD ["python", "main.py"]

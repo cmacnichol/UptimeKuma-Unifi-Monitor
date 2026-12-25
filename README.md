@@ -49,14 +49,14 @@ Two HTTP endpoints are available:
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/health` | GET | Returns `200 OK` if internet is up, `503` otherwise. Suitable for orchestrator healthchecks. |
-| `/status` | GET | Always returns `200` with the full normalized WAN status dict. Suitable for dashboards and scripts. |
+| `/health` | GET | Returns `200 OK` if internet is up, `503` otherwise. Suitable for outside uptime monitors. Do not use it as a container healthcheck: an outage would restart the app. |
+| `/status` | GET | Always returns `200` with the full normalized WAN status dict. Suitable for container healthchecks, dashboards and scripts. |
 
 ---
 
 ## Auto-Provisioning vs Manual Overrides
 
-The monitor integrates seamlessly with Uptime Kuma using the `uptime-kuma-api` library. 
+The monitor integrates seamlessly with Uptime Kuma using the [`uptime-kuma-api2`](https://github.com/pbarone/uptime-kuma-api2) library. Tested with Uptime Kuma 1.23.16, 2.4.0 and 2.5.12. Uptime Kuma 3.x is not supported.
 
 **To use Auto-Provisioning**, simply supply:
 - `KUMA_BASE_URL`

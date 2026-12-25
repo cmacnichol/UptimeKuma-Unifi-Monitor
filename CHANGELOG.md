@@ -5,14 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.1.1] - Reliable Uptime Kuma Login
+## [1.1.1] - Uptime Kuma 2.x Support
 
 ### Fixed
 - **No Reports After a Restart:** The app tried to log in to Uptime Kuma once, at startup. If that failed, it stayed healthy but never reported. It now retries in the background until it succeeds, waiting 5 seconds at first and at most 5 minutes.
 - **Login Lost With Uptime Kuma 2.x:** The login could arrive before Kuma was listening for it. The app now waits for Kuma's first `info` event, and allows 30 seconds for a slow login instead of 10.
+- **Monitors Not Created on Uptime Kuma 2.x:** Kuma 2.x rejected every new monitor, because `uptime-kuma-api` does not send a field it requires.
+- **Push Tokens in the Log:** Push URLs, which contain a secret token, were logged with every report. The log now names the monitor instead. Logs written by earlier versions still contain the tokens.
+- **Container Unhealthy During an Outage:** The Docker healthcheck used `/health`, which returns 503 when the internet is down, so an orchestrator could restart the app during an outage. It now uses `/status`.
+- **Late Reports While the Gateway Hangs:** The app sent nothing while it waited for UniFi, up to 10 seconds per provider, so all monitors could show as "pending" during an outage. Reports now continue during a poll.
 
 ### Changed
 - **Startup No Longer Waits for Uptime Kuma:** UniFi polling, `/health` and `/status` work while the app is still logging in.
+- **Client Library:** Replaced `uptime-kuma-api`, which has had no release since 2023, with its maintained fork `uptime-kuma-api2`. Tested with Uptime Kuma 1.23.16, 2.4.0 and 2.5.12.
+- **Node Heartbeat Interval:** `NODE_HEARTBEAT_INTERVAL_SECONDS` now defaults to 50 instead of 60. Uptime Kuma expects a report every 60 seconds, so a slightly late one showed as "pending". If you set this variable yourself, lower it too.
 
 ## [1.1.0] - Architecture Simplification
 

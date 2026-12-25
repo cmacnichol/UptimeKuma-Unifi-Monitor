@@ -68,16 +68,40 @@ async def start_worker():
     incident_mode = False
     recovery_count = 0
 
+    async def send_due_reports():
+        """Send the heartbeat and the routine push that keep the Kuma monitors alive, if due."""
+        nonlocal last_push_time, last_heartbeat_time
+
+        # Per-node heartbeat — throttled by NODE_HEARTBEAT_INTERVAL_SECONDS
+        now = time.time()
+        if (now - last_heartbeat_time) >= config.NODE_HEARTBEAT_INTERVAL_SECONDS:
+            last_heartbeat_time = now
+            await kuma.report_node_heartbeat()
+
+        now = time.time()
+        force_push_due = (now - last_push_time) >= config.FORCE_PUSH_INTERVAL_SECONDS
+        if force_push_due and state.last_normalized_status:
+            last_push_time = now
+            await kuma.report_normalized_status(state.last_normalized_status, routine=True)
+
+    async def poll_unifi() -> Dict[str, Any]:
+        """
+        Query UniFi and keep reporting meanwhile. A gateway that does not answer takes up to
+        UNIFI_QUERY_TIMEOUT_SECONDS per provider, and Kuma expects a report every 60 seconds.
+        """
+        poll = asyncio.create_task(query_unifi_status())
+        try:
+            while not (await asyncio.wait({poll}, timeout=1))[0]:
+                await send_due_reports()
+            return poll.result()
+        finally:
+            poll.cancel()
+
     while True:
         try:
             now = time.time()
 
-            # 1. Per-node heartbeat — throttled by NODE_HEARTBEAT_INTERVAL_SECONDS
-            if (now - last_heartbeat_time) >= config.NODE_HEARTBEAT_INTERVAL_SECONDS:
-                await kuma.report_node_heartbeat()
-                last_heartbeat_time = now
-
-            # 2. Determine if we should poll UniFi
+            # 1. Determine if we should poll UniFi
             webhook_triggered = state.webhook_pending.is_set()
             if webhook_triggered:
                 state.webhook_pending.clear()
@@ -87,7 +111,7 @@ async def start_worker():
 
             if webhook_triggered or poll_due:
                 logger.info(f"Polling UniFi (webhook={webhook_triggered}, incident={incident_mode})")
-                normalized_status = await query_unifi_status()
+                normalized_status = await poll_unifi()
                 last_poll_time = now
                 previous_status = state.last_normalized_status
 
@@ -100,16 +124,12 @@ async def start_worker():
                     logger.info(f"Parsed UniFi Status: {normalized_status}")
                     logger.info("State changed! Pushing immediate update to Kuma.")
                     await kuma.report_normalized_status(normalized_status, routine=False)
-                    last_push_time = now
+                    last_push_time = time.time()
 
-            # 3. Routine Kuma Push (Keep monitors alive)
-            now = time.time()
-            force_push_due = (now - last_push_time) >= config.FORCE_PUSH_INTERVAL_SECONDS
-            if force_push_due and state.last_normalized_status:
-                await kuma.report_normalized_status(state.last_normalized_status, routine=True)
-                last_push_time = now
+            # 2. Heartbeat and routine push (Keep monitors alive)
+            await send_due_reports()
 
-            # 4. Incident Mode Logic (skip until first poll has completed)
+            # 3. Incident Mode Logic (skip until first poll has completed)
             current_status = state.last_normalized_status
             if current_status is not None:
                 net_status = current_status.get("internet_status", "unknown")
