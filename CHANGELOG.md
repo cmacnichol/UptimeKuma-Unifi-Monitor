@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Push Tokens in the Log:** Push URLs, which contain a secret token, were logged with every report. The log now names the monitor instead. Logs written by earlier versions still contain the tokens.
 - **Container Unhealthy During an Outage:** The Docker healthcheck used `/health`, which returns 503 when the internet is down, so an orchestrator could restart the app during an outage. It now uses `/status`.
 - **Late Reports While the Gateway Hangs:** The app sent nothing while it waited for UniFi, up to 10 seconds per provider, so all monitors could show as "pending" during an outage. Reports now continue during a poll.
+- **Failover Reported as an Outage:** The local UniFi providers never detected a failover to WAN2, so an outage of WAN1 was reported as a full internet outage. They now ask the gateway which WAN carries the traffic.
+- **Recent Outages Missed:** The local UniFi providers judged each WAN by its `availability`, which UniFi averages over a longer period, usually 24 hours. A WAN that had just gone down could still be reported as up. They now use its current state.
 
 ### Changed
 - **Startup No Longer Waits for Uptime Kuma:** UniFi polling, `/health` and `/status` work while the app is still logging in.
