@@ -38,8 +38,9 @@ async def unifi_webhook(
 @app.get("/health")
 async def health_check():
     """
-    Standard HTTP health endpoint for orchestrators and uptime monitors.
+    Internet health for outside uptime monitors.
     Returns 200 OK if internet is up, 503 Service Unavailable otherwise.
+    Container health checks should use /status, so an outage does not restart the app.
     """
     last_status = state.last_normalized_status
 
@@ -64,7 +65,7 @@ async def health_check():
 async def status_check():
     """
     Returns the full normalized WAN status dictionary regardless of health state.
-    Always returns 200. Useful for dashboards, scripts, and debugging.
+    Always returns 200. Useful for container health checks, dashboards, scripts, and debugging.
     Returns null for each field if no poll has completed yet.
     """
     return {
